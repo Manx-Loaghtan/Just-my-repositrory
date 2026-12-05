@@ -124,14 +124,17 @@ local function updateMonitor(state)
     
     mon.setTextColor(statusColor)
     mon.setCursorPos(1, 3)
-    mon.write("Статус: \n" .. statusText)
+    mon.write("Статус:")
+
+    mon.setCursorPos(1, 4)
+    mon.write(statusText)
     
     mon.setTextColor(colors.white)
-    mon.setCursorPos(1, 5)
+    mon.setCursorPos(1, 6)
     mon.write("ДВИГАТЕЛИ:")
     
     local engines = getEngines()
-    local y = 7
+    local y = 8
     for i, engine in ipairs(engines) do
         local color = colors.green
         if engine.percent < 5 then
