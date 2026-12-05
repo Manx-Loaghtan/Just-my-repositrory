@@ -4,7 +4,6 @@ local LEVER_SIDE = "bottom"
 local RELAY_NAME = "redstone_relay_0"
 local RELAY_SIDE = "top"
 
--- Таблица известных ёмкостей баков
 local TANK_CAPACITIES = {
     ["createpropulsion:platinum_fluid_vessel_block_entity_3"] = 320000,
     ["createpropulsion:platinum_fluid_vessel_block_entity_2"] = 80000,
@@ -30,17 +29,21 @@ local function getRelay()
     return peripheral.wrap(RELAY_NAME)
 end
 
+-- Включить тормоз (подать сигнал)
 local function engageBrake()
     local relay = getRelay()
     if relay then
         relay.setOutput(RELAY_SIDE, true)
+        print("  [Реле] Тормоз ВКЛ (сигнал подан)")
     end
 end
 
+-- Снять тормоз (убрать сигнал)
 local function releaseBrake()
     local relay = getRelay()
     if relay then
         relay.setOutput(RELAY_SIDE, false)
+        print("  [Реле] Тормоз ВЫКЛ (сигнал снят)")
     end
 end
 
@@ -91,7 +94,7 @@ local function getTanks()
         })
     end)
     
-    -- Сортируем баки по убыванию ёмкости (больший первый)
+    -- Сортировка: больший бак первый
     table.sort(tanks, function(a, b)
         return a.capacity > b.capacity
     end)
@@ -110,7 +113,7 @@ local function updateMonitor(state)
     local w, h = mon.getSize()
     
     mon.setTextColor(colors.yellow)
-    mon.setCursorPos(1, 1)
+    mon.setCursorPos(3, 1)
     mon.write("СОСТОЯНИЕ")
     
     local statusText, statusColor
@@ -124,8 +127,7 @@ local function updateMonitor(state)
     
     mon.setTextColor(statusColor)
     mon.setCursorPos(1, 3)
-    mon.write("Статус:")
-
+    mon.write("Статус: ")
     mon.setCursorPos(1, 4)
     mon.write(statusText)
     
@@ -225,47 +227,61 @@ print("✓ Реле найдено: " .. RELAY_NAME)
 local state = getState()
 print("Загружено состояние: " .. state)
 
--- Безопасность: если было RUNNING, переходим в STOPPED
-if state == "RUNNING" then
-    print("⚠ Аварийная перезагрузка. Переход в STOPPED.")
-    state = "STOPPED"
-    setState(state)
-    engageBrake()
-end
+print("→ Синхронизация при запуске...")
+engageBrake()
+state = "STOPPED"
+setState(state)
+print("✓ Двигатели остановлены (тормоз активирован)")
+print()
 
 updateMonitor(state)
 
 local lastLeverState = false
 local lastCheckTime = os.clock()
+local CHECK_INTERVAL = 5
 
-while true do
-    local currentTime = os.clock()
-    
-    -- Проверяем рычаг каждые 5 секунд
-    if currentTime - lastCheckTime >= 5 then
-        local leverState = redstone.getInput(LEVER_SIDE)
+local ok, err = pcall(function()
+    while true do
+        local event = os.pullEvent()
         
-        if leverState and state == "STOPPED" then
-            -- Рычаг ВКЛ + система остановлена → запуск
-            print("[" .. os.clock() .. "] Рычаг ВКЛ → Запуск")
-            releaseBrake()
-            state = "RUNNING"
-            setState(state)
-            print("✓ Двигатели запущены")
-            updateMonitor(state)
-            
-        elseif not leverState and state == "RUNNING" then
-            -- Рычаг ВЫКЛ + система работает → остановка
-            print("[" .. os.clock() .. "] Рычаг ВЫКЛ → Остановка")
-            engageBrake()
-            state = "STOPPED"
-            setState(state)
-            print("✓ Двигатели остановлены")
-            updateMonitor(state)
+        if event == "computer_shutdown" then
+            -- Компьютер выключается
+            shutdown()
+            return  -- выходим из pcall
         end
         
-        lastCheckTime = currentTime
+        local currentTime = os.clock()
+        
+        -- Проверяем рычаг каждые 5 секунд
+        if currentTime - lastCheckTime >= CHECK_INTERVAL then
+            local leverState = redstone.getInput(LEVER_SIDE)
+            
+            if leverState and state == "STOPPED" then
+                -- Рычаг ВКЛ + система остановлена → запуск
+                print("[" .. os.clock() .. "] Рычаг ВКЛ → Запуск")
+                releaseBrake()
+                state = "RUNNING"
+                setState(state)
+                print("✓ Двигатели запущены")
+                updateMonitor(state)
+                
+            elseif not leverState and state == "RUNNING" then
+                -- Рычаг ВЫКЛ + система работает → остановка
+                print("[" .. os.clock() .. "] Рычаг ВЫКЛ → Остановка")
+                engageBrake()
+                state = "STOPPED"
+                setState(state)
+                print("✓ Двигатели остановлены")
+                updateMonitor(state)
+            end
+            
+            lastCheckTime = currentTime
+        end
     end
-    
-    sleep(1)
+end)
+
+-- Если программа завершилась с ошибкой, всё равно вызываем shutdown
+if not ok then
+    print("Ошибка: " .. tostring(err))
+    shutdown()
 end
